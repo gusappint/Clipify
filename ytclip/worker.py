@@ -7,7 +7,6 @@ import os
 import re
 import sys
 import threading
-import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -173,18 +172,6 @@ def _postprocessor_hook(data: dict[str, Any]) -> None:
         emit("status", key="status.merging_tracks")
 
 
-def _find_result(output_dir: Path, video_id: str | None, started_at: float) -> Path | None:
-    files = [
-        path
-        for path in output_dir.iterdir()
-        if path.is_file()
-        and not path.name.endswith((".part", ".ytdl"))
-        and path.stat().st_mtime >= started_at - 3
-        and (not video_id or f"[{video_id}]" in path.name)
-    ]
-    return max(files, key=lambda path: path.stat().st_mtime, default=None)
-
-
 def finalize_unique_result(temporary: Path, job_token: str) -> Path:
     """Remove the private job marker and preserve every existing download."""
 
@@ -311,7 +298,6 @@ def worker_main(argv: list[str]) -> int:
     args = parse_args(argv)
     _event_file = Path(args.event_file).resolve() if args.event_file else None
     output_dir = Path(args.output).resolve()
-    started_at = time.time()
     job_token = job_token_from(args.job_token)
 
     try:
@@ -322,15 +308,16 @@ def worker_main(argv: list[str]) -> int:
         if args.cookies_file:
             emit("status", key="status.reading_cookie_file")
         emit("status", key="status.fetching_info")
+        downloaded_paths: list[str] = []
         with YoutubeDL(options) as ydl:
-            info = ydl.extract_info(args.url, download=True)
+            ydl.add_post_hook(downloaded_paths.append)
+            ydl.extract_info(args.url, download=True)
 
-        video_id = info.get("id") if isinstance(info, dict) else None
-        result = _find_result(output_dir, video_id, started_at)
-        if result is not None:
-            result = finalize_unique_result(result, job_token)
-        LOGGER.info("Загрузка завершена; результат: %s", result or output_dir)
-        emit("complete", filepath=str(result) if result else str(output_dir))
+        if not downloaded_paths or not (downloaded_file := Path(downloaded_paths[-1])).is_file():
+            raise WorkerUserError("error.download_exit")
+        result = finalize_unique_result(downloaded_file, job_token)
+        LOGGER.info("Загрузка завершена; результат: %s", result)
+        emit("complete", filepath=str(result))
         return 0
     except DownloadError as exc:
         LOGGER.exception("Ошибка загрузки или сети")

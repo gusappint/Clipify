@@ -234,7 +234,6 @@ class DownloadJob:
     result: Path | None = None
     process: subprocess.Popen[bytes] | None = None
     event_file: Path | None = None
-    reported_error: bool = False
     auth_generation: int = 0
 
     def reset(self, queued_at: int) -> None:
@@ -250,7 +249,6 @@ class DownloadJob:
         self.result = None
         self.process = None
         self.event_file = None
-        self.reported_error = False
 
 
 class DownloadRow(ctk.CTkFrame):
@@ -1411,12 +1409,12 @@ class ClipifyApp(ctk.CTk):
                     break
                 time.sleep(0.08)
 
-            code = process.wait()
+            process.wait()
             try:
                 event_file.unlink(missing_ok=True)
             except OSError:
                 LOGGER.exception("Не удалось удалить временный канал событий")
-            self.events.put({"job": number, "event": "process_exit", "code": code})
+            self.events.put({"job": number, "event": "process_exit"})
         except Exception:  # noqa: BLE001 - surface every background failure in the GUI
             LOGGER.exception("Сбой чтения событий загрузчика")
             self.events.put({"job": number, "event": "error", "key": "error.worker_read"})
@@ -1487,14 +1485,16 @@ class ClipifyApp(ctk.CTk):
                 value = event.get(name)
                 setattr(job, name, float(value) if isinstance(value, (int, float)) else None)
         elif kind == "complete":
-            job.result = Path(str(event.get("filepath") or job.output))
+            filepath = event.get("filepath")
+            if not isinstance(filepath, str) or not filepath:
+                return
+            job.result = Path(filepath)
             job.state = "saved"
             job.percent = 100.0
             LOGGER.info("Загрузка #%s сохранена: %s", job.number, job.result)
         elif kind == "error":
             if job.state == "cancelled":
                 return
-            job.reported_error = True
             job.state = "failed"
             job.auth_generation = self.auth_generation
             key = event.get("key")
@@ -1504,15 +1504,10 @@ class ClipifyApp(ctk.CTk):
             }
             LOGGER.error("Загрузка #%s не удалась: %s", job.number, job.message_key)
         elif kind == "process_exit":
-            code = event.get("code")
             job.process = None
             if job.state == "running":
-                if code == 0:
-                    job.state = "saved"
-                    job.result = job.result or job.output
-                elif not job.reported_error:
-                    job.state = "failed"
-                    job.message_key = "error.download_exit"
+                job.state = "failed"
+                job.message_key = "error.download_exit"
             if job.state in FINISHED_STATES:
                 self._request_attention()
             if job.state == "cancelled":
@@ -1562,7 +1557,8 @@ class ClipifyApp(ctk.CTk):
         try:
             if target.is_file():
                 if os.name == "nt":
-                    subprocess.Popen(["explorer", f"/select,{target}"])
+                    # Explorer parses /select, itself and expects quotes around the path only.
+                    subprocess.Popen(f'explorer.exe /select,"{target}"')
                 elif sys.platform == "darwin":
                     subprocess.Popen(["open", "-R", str(target)])
                 else:

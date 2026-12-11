@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 
+from ytclip import ui
 from ytclip.ui import fit_end, fit_middle, normalize_youtube_url, youtube_video_id
 from ytclip.worker import classify_download_error, job_token_from
 
@@ -92,3 +96,20 @@ def test_job_token_is_reused_only_when_safe() -> None:
     for unsafe in (None, "", "../evil", "ABCDEF123456", "abc"):
         token = job_token_from(unsafe)
         assert token != unsafe and len(token) == 10
+
+
+def test_show_result_passes_the_saved_path_to_windows_explorer(tmp_path, monkeypatch) -> None:
+    output = tmp_path / "Мои загрузки"
+    output.mkdir()
+    result = output / "Видео, фрагмент (2).webm"
+    result.touch()
+    job = SimpleNamespace(result=result, output=output)
+    app = Mock()
+    launch = Mock()
+    monkeypatch.setattr(ui, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ui.subprocess, "Popen", launch)
+
+    ui.ClipifyApp.show_result(app, job)
+
+    launch.assert_called_once_with(f'explorer.exe /select,"{result}"')
+    app.show_notice.assert_not_called()
