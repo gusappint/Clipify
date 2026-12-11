@@ -44,7 +44,7 @@ from .i18n import (
     translate,
 )
 from .logging_utils import LOG_FILENAME, get_logger
-from .platform_tools import portable_root, resource_root, worker_command
+from .platform_tools import portable_root, resource_root, reveal_windows_file, worker_command
 from .theme import COLORS, FIELD_HEIGHT, PAGE_X, PRIMARY_HEIGHT, RADIUS, Typography
 from .timecode import TimecodeError, describe_range, format_timecode, parse_timecode, validate_time_range
 from .version import __version__
@@ -1557,8 +1557,7 @@ class ClipifyApp(ctk.CTk):
         try:
             if target.is_file():
                 if os.name == "nt":
-                    # Explorer parses /select, itself and expects quotes around the path only.
-                    subprocess.Popen(f'explorer.exe /select,"{target}"')
+                    threading.Thread(target=self._show_windows_file, args=(target,), daemon=True).start()
                 elif sys.platform == "darwin":
                     subprocess.Popen(["open", "-R", str(target)])
                 else:
@@ -1575,6 +1574,13 @@ class ClipifyApp(ctk.CTk):
         except (OSError, ValueError):
             LOGGER.exception("Не удалось открыть папку %s", target)
             self.show_notice("error.open_folder", "danger")
+
+    def _show_windows_file(self, target: Path) -> None:
+        try:
+            reveal_windows_file(target)
+        except OSError:
+            LOGGER.exception("Не удалось выделить файл в Проводнике: %s", target)
+            self.events.put({"event": "ui_exception", "key": "error.open_folder"})
 
     def open_file(self, job: DownloadJob) -> None:
         target = job.result

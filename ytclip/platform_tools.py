@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import sys
@@ -35,6 +36,21 @@ def worker_command() -> list[str]:
     if is_frozen():
         return [sys.executable, "--worker"]
     return [sys.executable, str(source_root() / "main.py"), "--worker"]
+
+
+def reveal_windows_file(path: Path) -> None:
+    shell = ctypes.oledll.shell32
+    com = ctypes.oledll.ole32
+    memory = ctypes.windll.ole32
+    item = ctypes.c_void_p()
+    apartment_threaded = 0x2
+    com.CoInitializeEx(None, apartment_threaded)
+    try:
+        shell.SHParseDisplayName(ctypes.c_wchar_p(str(path)), None, ctypes.byref(item), 0, None)
+        shell.SHOpenFolderAndSelectItems(item, 0, None, 0)
+    finally:
+        memory.CoTaskMemFree(item)
+        memory.CoUninitialize()
 
 
 def find_deno() -> Path | None:

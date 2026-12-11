@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import partial
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -105,11 +107,14 @@ def test_show_result_passes_the_saved_path_to_windows_explorer(tmp_path, monkeyp
     result.touch()
     job = SimpleNamespace(result=result, output=output)
     app = Mock()
-    launch = Mock()
+    revealed = Event()
+    launch = Mock(side_effect=lambda _path: revealed.set())
+    app._show_windows_file = partial(ui.ClipifyApp._show_windows_file, app)
     monkeypatch.setattr(ui, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(ui.subprocess, "Popen", launch)
+    monkeypatch.setattr(ui, "reveal_windows_file", launch)
 
     ui.ClipifyApp.show_result(app, job)
 
-    launch.assert_called_once_with(f'explorer.exe /select,"{result}"')
+    assert revealed.wait(timeout=2)
+    launch.assert_called_once_with(result)
     app.show_notice.assert_not_called()
