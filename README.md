@@ -25,7 +25,7 @@
   </picture>
 </p>
 
-**Current version: 2.0.0**
+**Current version: 2.0.1**
 
 ## Download part of a YouTube video in three steps
 
